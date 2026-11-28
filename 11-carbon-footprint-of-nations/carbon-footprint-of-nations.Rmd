@@ -1,0 +1,423 @@
+---
+title: "The carbon footprint of nations"
+author: "Maroan Mejric"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+# the charts are drawn with ragg, which writes the small 2 of CO₂ on every computer
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.align = 'center', dev = 'ragg_png', dpi = 150)
+```
+
+This is the challenge *The carbon footprint of nations*. The goal is to tell a meaningful story about the human contribution to climate change, with statistical reasoning and with computational creativity. The challenge has two tasks:
+
+1. analyse and visualize the dataset using the standard data science pipeline and the `tidyverse` libraries;
+2. design an original artwork that communicates a meaningful aspect of global CO₂ emissions.
+
+This document is the first task. The artwork is called **Sumi**: it is a piece to see and to listen to, and it is in this folder with its presentation ([the piece](sumi.html), [the slides](slides.html)). At the end of this document I explain how the artwork comes from the analysis.
+
+## The dataset
+
+I use the CO₂ and Greenhouse Gas Emissions dataset of Our World in Data. Each row is a country or a region in a given year. I keep a local copy of the file, so that the numbers of this document and the numbers of the artwork are always the same.
+
+```{r}
+library(tidyverse)
+
+url <- "https://raw.githubusercontent.com/owid/co2-data/master/owid-co2-data.csv"
+
+# the file is downloaded only the first time
+if (!file.exists("owid-co2-data.csv")) download.file(url, "owid-co2-data.csv", mode = "wb")
+
+co2_raw <- read_csv("owid-co2-data.csv", show_col_types = FALSE)
+dim(co2_raw)
+```
+
+The dataset has `r ncol(co2_raw)` variables. I select the ones that I need:
+
+* `country` and `iso_code`: the name and the code of the country or region;
+* `year`: the year of observation;
+* `population` and `gdp`: the people and the gross domestic product;
+* `co2`: the annual CO₂ emissions, in million tonnes;
+* `co2_per_capita`: the annual CO₂ emissions per person, in tonnes;
+* `cumulative_co2`: all the CO₂ emitted until that year, in million tonnes;
+* `coal_co2`, `oil_co2`, `gas_co2`, `cement_co2`, `flaring_co2`, `other_industry_co2`: the annual CO₂ emissions from each source, in million tonnes.
+
+The emissions are the ones from fossil fuels and industry. They are assigned to the country where the CO₂ is emitted.
+
+```{r}
+co2 <- co2_raw |>
+  select(
+    country, iso_code, year, population, gdp,
+    co2, co2_per_capita, cumulative_co2,
+    coal_co2, oil_co2, gas_co2, cement_co2, flaring_co2, other_industry_co2
+  )
+
+co2
+```
+
+## Nations, regions and the world
+
+The column `country` contains nations, but also continents, groups of countries and the whole world. The nations have a code of three letters in `iso_code`, the regions and the groups have none. I make two tables: the world, year by year, and the nations.
+
+```{r}
+# the world, year by year
+world <- co2 |>
+  filter(country == "World", !is.na(co2))
+
+# the nations: the rows with an ISO code of three letters
+nations <- co2 |>
+  filter(!is.na(iso_code), nchar(iso_code) == 3, !is.na(co2))
+
+first_year <- min(world$year)
+last_year <- max(world$year)
+
+# all the CO2 emitted by the world until the last year
+total <- max(world$cumulative_co2)
+
+# to write the numbers in the text
+number <- function(x, digits = 0) format(round(x, digits), big.mark = ",", nsmall = digits)
+```
+
+The world has one row per year from `r first_year` to `r last_year`, that is `r nrow(world)` years. There are `r n_distinct(nations$country)` nations. In the first years almost no nation emits CO₂: in `r first_year` the only nation with emissions is the `r nations |> filter(year == first_year, co2 > 0) |> pull(country) |> paste(collapse = ", ")`.
+
+Is the world the sum of its nations? I check it in the last year:
+
+```{r}
+check <- nations |>
+  filter(year == last_year) |>
+  summarise(nations = sum(co2)) |>
+  mutate(
+    world = world$co2[world$year == last_year],
+    missing = world - nations
+  )
+
+check
+
+# the ships and the planes between countries are not assigned to any nation
+transport <- co2 |>
+  filter(country %in% c("International aviation", "International shipping"), year == last_year) |>
+  select(country, co2)
+
+transport
+```
+
+The sum of the nations is `r number(check$missing)` million tonnes smaller than the world. Almost all of this difference (`r number(sum(transport$co2))` million tonnes) is the CO₂ of the ships and of the planes that travel between countries, which does not belong to any nation. The few million tonnes that remain belong to territories without a code of three letters.
+
+For the charts I use few colours, the same inks of the artwork.
+
+```{r}
+# the inks of the artwork
+ink <- c(coal = "#111111", oil = "#2F3E5C", gas = "#8497AE", other = "#C8B594")
+red <- "#C8372D"
+
+theme_ink <- function() {
+  theme_minimal(base_size = 12) +
+    theme(
+      panel.grid.minor = element_blank(),
+      panel.grid.major.x = element_blank(),
+      plot.title = element_text(face = "bold"),
+      plot.title.position = "plot",
+      legend.position = "top"
+    )
+}
+```
+
+## 1. How fast did the emissions of the world grow?
+
+I start from the world. I draw the CO₂ emitted in each year, in billion tonnes.
+
+```{r, fig.width=8, fig.height=4}
+ggplot(world, aes(year, co2 / 1000)) +
+  geom_line(linewidth = 0.8, color = ink[["coal"]]) +
+  labs(
+    title = "CO₂ emitted by the world in each year",
+    x = NULL,
+    y = "billion tonnes of CO₂"
+  ) +
+  theme_ink()
+```
+
+In `r first_year` the world emitted `r number(first(world$co2), 1)` million tonnes of CO₂, in `r last_year` it emitted `r number(last(world$co2) / 1000, 1)` billion tonnes: `r number(last(world$co2) / first(world$co2))` times more. For more than a century the line is almost flat, then it grows faster and faster.
+
+The CO₂ stays in the air for a long time, hence what matters is the sum of all the years. In total the world has emitted `r number(total / 1000)` billion tonnes of CO₂. How long did it take to emit each quarter of this total? I compute the quartiles of the cumulative emissions: the years in which a quarter, a half, three quarters and all the CO₂ had been emitted.
+
+```{r}
+quartiles <- world |>
+  mutate(done = floor(4 * cumulative_co2 / total + 1e-9)) |>
+  filter(done > lag(done, default = 0)) |>
+  transmute(
+    quarter = done,
+    year,
+    years_needed = year - lag(year, default = first_year - 1)
+  )
+
+quartiles
+```
+
+The first quarter of the CO₂ took `r quartiles$years_needed[1]` years, the second `r quartiles$years_needed[2]`, the third `r quartiles$years_needed[3]` and the last one only `r quartiles$years_needed[4]`. Half of all the CO₂ was emitted after `r quartiles$year[2]`. In the next chart the four parts have the same area, because each one is a quarter of the total.
+
+```{r, fig.width=8, fig.height=4}
+world |>
+  mutate(quarter = factor(pmin(floor(4 * lag(cumulative_co2, default = 0) / total), 3) + 1)) |>
+  ggplot(aes(year, co2 / 1000)) +
+  geom_col(aes(fill = quarter), width = 1) +
+  scale_fill_manual(values = c("grey85", "grey65", "grey45", "grey20")) +
+  labs(
+    title = "Four parts with the same CO₂",
+    x = NULL,
+    y = "billion tonnes of CO₂",
+    fill = "quarter of the total"
+  ) +
+  theme_ink()
+```
+
+## 2. What was burnt?
+
+The dataset says where the CO₂ of each year comes from. I put cement, flaring and the other industrial processes together, and I make the table longer, with one row for each year and each source.
+
+```{r}
+sources <- world |>
+  transmute(
+    year,
+    coal = coalesce(coal_co2, 0),
+    oil = coalesce(oil_co2, 0),
+    gas = coalesce(gas_co2, 0),
+    other = coalesce(cement_co2, 0) + coalesce(flaring_co2, 0) + coalesce(other_industry_co2, 0)
+  ) |>
+  pivot_longer(-year, names_to = "source", values_to = "co2") |>
+  mutate(source = factor(source, levels = c("other", "gas", "oil", "coal")))
+
+sources
+```
+
+```{r, fig.width=8, fig.height=4}
+ggplot(sources, aes(year, co2 / 1000, fill = source)) +
+  geom_area() +
+  scale_fill_manual(
+    values = ink,
+    breaks = c("coal", "oil", "gas", "other"),
+    labels = c("coal", "oil", "gas", "cement and flaring")
+  ) +
+  labs(
+    title = "What was burnt",
+    x = NULL,
+    y = "billion tonnes of CO₂",
+    fill = NULL
+  ) +
+  theme_ink()
+```
+
+At the beginning there is only coal. Oil arrives at the end of the nineteenth century and gas in the twentieth. Was coal always the first source?
+
+```{r}
+# the years in which oil emitted more than coal
+oil_first <- world |>
+  filter(oil_co2 > coal_co2) |>
+  summarise(from = min(year), to = max(year), years = n())
+
+oil_first
+
+# the sources in the last year
+sources_now <- sources |>
+  filter(year == last_year) |>
+  mutate(share = co2 / sum(co2)) |>
+  arrange(desc(co2))
+
+sources_now
+```
+
+Oil emitted more than coal from `r oil_first$from` to `r oil_first$to`. Then coal came back, and in `r last_year` it is again the first source, with `r number(sources_now$co2[1] / 1000, 1)` billion tonnes, `r number(100 * sources_now$share[1])`% of the total. The fuel of `r first_year` is still the first fuel today.
+
+## 3. Which nations emitted the most since `r first_year`?
+
+Now I pass to the nations. The variable `cumulative_co2` in the last year is all the CO₂ emitted by a nation since the beginning. I compute its share of the total of the world and I take the first ten nations.
+
+```{r}
+history <- nations |>
+  filter(year == last_year) |>
+  mutate(share = cumulative_co2 / total) |>
+  slice_max(cumulative_co2, n = 10) |>
+  select(country, cumulative_co2, share)
+
+history
+```
+
+```{r, fig.width=8, fig.height=4}
+ggplot(history, aes(share, fct_reorder(country, share))) +
+  geom_col(fill = ink[["coal"]], width = 0.7) +
+  geom_text(aes(label = paste0(round(100 * share), "%")), hjust = -0.2, size = 3.5) +
+  scale_x_continuous(labels = scales::percent, expand = expansion(mult = c(0, 0.1))) +
+  labs(
+    title = paste("Share of all the CO₂ emitted since", first_year),
+    x = NULL,
+    y = NULL
+  ) +
+  theme_ink() +
+  theme(panel.grid.major.y = element_blank())
+```
+
+The `r history$country[1]` alone emitted `r number(100 * history$share[1])`% of all the CO₂, and `r history$country[2]` `r number(100 * history$share[2])`%. The first five nations together emitted `r number(100 * sum(history$share[1:5]))`% of the total, more than all the other `r n_distinct(nations$country) - 5` nations.
+
+## 4. Which nation emits the most, year by year?
+
+The ranking of the history is not the ranking of today. For each year I find the nation with the highest emissions, and I keep the years in which the first nation changes.
+
+```{r}
+first_nation <- nations |>
+  group_by(year) |>
+  slice_max(co2, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  select(year, country, co2)
+
+changes <- first_nation |>
+  filter(country != lag(country, default = ""))
+
+changes
+```
+
+Only three nations have been the first one. The `r changes$country[1]` was the first emitter for more than a century: in `r first_year` all the CO₂ of the dataset was British. The `r changes$country[2]` passed it for the first time in `r changes$year[2]`, and `r last(changes$country)` passed the United States in `r last(changes$year)`.
+
+```{r, fig.width=8, fig.height=4}
+leaders <- nations |>
+  filter(country %in% c("United Kingdom", "United States", "China", "India"))
+
+# the name of each nation is written at the end of its line
+leaders_last <- leaders |> filter(year == last_year)
+
+ggplot(leaders, aes(year, co2 / 1000, color = country)) +
+  geom_line(linewidth = 0.8) +
+  geom_text(data = leaders_last, aes(label = country), hjust = 0, nudge_x = 3, size = 3.5) +
+  scale_color_manual(values = c("United Kingdom" = "#C8B594", "United States" = "#2F3E5C", "China" = "#C8372D", "India" = "#8497AE")) +
+  scale_x_continuous(expand = expansion(mult = c(0.02, 0.2))) +
+  labs(
+    title = "The first emitters and India",
+    x = NULL,
+    y = "billion tonnes of CO₂"
+  ) +
+  theme_ink() +
+  theme(legend.position = "none")
+```
+
+```{r}
+# the first ten nations in the last year
+today <- nations |>
+  filter(year == last_year) |>
+  mutate(share = co2 / last(world$co2)) |>
+  slice_max(co2, n = 10) |>
+  select(country, co2, share)
+
+today
+```
+
+In `r last_year` `r today$country[1]` emits `r number(100 * today$share[1])`% of the CO₂ of the world, more than the `r today$country[2]`, `r today$country[3]` and `r today$country[4]` together (`r number(100 * sum(today$share[2:4]))`%). But in the history of question 3 the United States are still far ahead.
+
+## 5. And per person?
+
+The total of a nation depends on how many people live in it. The variable `co2_per_capita` is the CO₂ emitted in a year divided by the population. The first nations of this ranking are small producers of oil and gas:
+
+```{r}
+nations |>
+  filter(year == last_year, !is.na(co2_per_capita)) |>
+  slice_max(co2_per_capita, n = 5) |>
+  select(country, population, co2_per_capita)
+```
+
+To compare nations of similar size, I take the ones with more than 50 million people.
+
+```{r, fig.width=8, fig.height=6}
+large <- nations |>
+  filter(year == last_year, population > 50e6, !is.na(co2_per_capita)) |>
+  select(country, population, co2, co2_per_capita)
+
+# the average person of the world
+world_person <- world$co2_per_capita[world$year == last_year]
+
+ggplot(large, aes(co2_per_capita, fct_reorder(country, co2_per_capita))) +
+  geom_col(fill = ink[["coal"]], width = 0.7) +
+  geom_vline(xintercept = world_person, color = red) +
+  annotate("text", x = world_person, y = 2, label = " world", color = red, hjust = 0, size = 3.5) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.05))) +
+  labs(
+    title = paste("CO₂ per person in", last_year, "(nations with more than 50 million people)"),
+    x = "tonnes of CO₂ per person",
+    y = NULL
+  ) +
+  theme_ink() +
+  theme(panel.grid.major.y = element_blank(), panel.grid.major.x = element_line())
+```
+
+```{r}
+person <- large |> select(country, co2_per_capita) |> deframe()
+```
+
+The average person of the world emits `r number(world_person, 1)` tonnes of CO₂ in a year. A person in the United States emits `r number(person[["United States"]], 1)` tonnes, a person in China `r number(person[["China"]], 1)` and a person in India `r number(person[["India"]], 1)`. Hence China is the first nation for total emissions mainly because it has many people: per person it emits less than the United States. One American emits about as much as `r number(person[["United States"]] / person[["India"]])` Indians. Among these `r nrow(large)` nations, `r sum(large$co2_per_capita < world_person)` are below the average of the world.
+
+## 6. Do richer nations emit more per person?
+
+The last step of the pipeline is a model. I compare the CO₂ per person with the gross domestic product per person. The last year with the GDP in the dataset is earlier than the last year of the emissions.
+
+```{r}
+rich <- nations |>
+  filter(!is.na(gdp), !is.na(population), co2_per_capita > 0) |>
+  filter(year == max(year)) |>
+  mutate(gdp_per_capita = gdp / population)
+
+gdp_year <- unique(rich$year)
+gdp_year
+```
+
+Both variables have few very large values, hence I use logarithmic scales, and I fit a linear model on the logarithms.
+
+```{r}
+model <- lm(log10(co2_per_capita) ~ log10(gdp_per_capita), data = rich)
+
+summary(model)
+
+slope <- coef(model)[[2]]
+```
+
+```{r, fig.width=7, fig.height=5}
+ggplot(rich, aes(gdp_per_capita, co2_per_capita)) +
+  geom_point(aes(size = population), color = ink[["oil"]], alpha = 0.5) +
+  geom_smooth(method = "lm", se = FALSE, color = red, linewidth = 0.7) +
+  scale_x_log10(labels = scales::comma) +
+  scale_y_log10() +
+  scale_size_area(max_size = 14, guide = "none") +
+  labs(
+    title = paste("Richer nations emit more per person,", gdp_year),
+    x = "GDP per person (international dollars, logarithmic scale)",
+    y = "tonnes of CO₂ per person (logarithmic scale)"
+  ) +
+  theme_ink() +
+  theme(panel.grid.major.x = element_line())
+```
+
+The model explains `r number(100 * summary(model)$r.squared)`% of the variance. The slope is `r number(slope, 2)`: when the GDP per person doubles, the CO₂ per person is multiplied by `r number(2^slope, 1)`. So the emissions per person grow almost exactly as the wealth. The size of a point is the population of the nation.
+
+## What I learned
+
+* The emissions of the world grow faster and faster: the last quarter of all the CO₂ was emitted in `r quartiles$years_needed[4]` years, the first one in `r quartiles$years_needed[1]`.
+* Coal was the first fuel in `r first_year` and it is the first fuel in `r last_year`.
+* Few nations emitted most of the CO₂: the first five emitted `r number(100 * sum(history$share[1:5]))`% of it.
+* The first nation of today, `r today$country[1]`, is not the first one of the history, and per person it emits less than the United States.
+* The emissions per person follow the wealth of a nation.
+
+## From the analysis to the artwork
+
+The artwork [Sumi](sumi.html) tells the first two results, with the row of the world of this dataset. It is a hanging scroll with an ensō, the circle of Japanese ink painting, painted in one stroke from `r first_year` to `r last_year`:
+
+* the stroke gets darker with the cumulative emissions of question 1, and four red marks show the quartiles of the table `quartiles`;
+* the ink runs down in drips, which are as long as the CO₂ emitted in a year, and the inks of a drip are the sources of question 2. A button shows instead the place where the CO₂ was emitted;
+* a gong sounds at each quartile, so that the acceleration of question 1 can be heard: the strokes of the gong get closer and closer.
+
+The nations of questions 3, 4 and 5 are in [the slides](slides.html) of the presentation, where I show who held the brush.
+
+## The files of this folder
+
+* `carbon-footprint-of-nations.Rmd` and its HTML: this analysis;
+* `owid-co2-data.csv`: the data, as I downloaded them;
+* `sumi.R`: it draws the image of the artwork, `sumi.png`;
+* `sumi-sound.R`: it computes the two sounds of the artwork and it writes the page `sumi.html`, starting from `sumi-template.html`;
+* `sumi-slides.R`: it writes the slides `slides.html`, starting from `slides-template.html`, with their numbers and their images.
+
+Everything is generated by the R scripts: to make the artwork again it is enough to run `sumi-sound.R` and then `sumi-slides.R`.

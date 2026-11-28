@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sumi: presentation</title>
+<style>
+  /* Every slide is drawn on a sheet of 1280 x 720 that is enlarged to fill the screen: a white wall, as the page of the piece */
+  :root { --ink: #1f1f1f; --grey: #6b6b6b; --quiet: #8a8a8a; --line: #d9d6cf; --red: #C8372D; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #ffffff; color: var(--ink);
+               font-family: Arial, Helvetica, sans-serif; -webkit-font-smoothing: antialiased; }
+  #stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; overflow: hidden; }
+  .slide { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; padding: 76px 96px 70px; font-size: 26px; line-height: 1.38;
+           opacity: 0; visibility: hidden; transition: opacity 0.3s ease-out, visibility 0.3s; }
+  .slide.on { opacity: 1; visibility: visible; }
+  @media (prefers-reduced-motion: reduce) { .slide { transition: none; } }
+
+  h1 { margin: 0; font-size: 150px; line-height: 0.95; letter-spacing: -0.03em; }
+  h2 { margin: 0 0 34px; font-size: 44px; line-height: 1.1; letter-spacing: -0.015em; }
+  h2 sub { font-size: 0.6em; vertical-align: baseline; position: relative; top: 0.22em; }
+  p { margin: 0 0 16px; max-width: 30em; }
+  .grey { color: var(--grey); }
+  .small { font-size: 17px; line-height: 1.45; color: var(--quiet); }
+  .red { color: var(--red); }
+  .foot { position: absolute; left: 96px; bottom: 56px; margin: 0; }
+  a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); }
+  a:hover { border-color: var(--ink); }
+
+  /* the first and the last slide: the title on the left, the whole scroll with its cord on the right */
+  .cover p.grey { font-size: 30px; margin-top: 26px; max-width: 16em; }
+  .scroll { position: absolute; right: 150px; top: 34px; height: 652px; width: auto; display: block; }
+
+  /* two columns */
+  .two { display: flex; }
+  .two > div { flex: 1; min-width: 0; }
+  .two > div + div { margin-left: 64px; }
+
+  /* the conventional chart, and the day of 24 hours */
+  svg.chart { display: block; width: 1088px; height: 360px; overflow: visible; }
+  .chart .curve { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; }
+  .chart .band, .day .band { fill: currentColor; }
+  .chart .axis { stroke: var(--line); stroke-width: 1; }
+  .chart text { fill: var(--quiet); font-size: 15px; }
+  .chart text.gap { fill: currentColor; font-size: 22px; font-weight: bold; }
+  .chart .mark, .day .mark { stroke: var(--red); stroke-width: 2; }
+  svg.day { display: block; width: 1088px; height: 164px; margin-top: 70px; overflow: visible; }
+  .day text { fill: currentColor; font-size: 24px; font-weight: bold; }
+  .day text.part { fill: var(--quiet); font-size: 16px; font-weight: normal; }
+  .day text.name { font-size: 20px; }
+
+  /* the key: a small drawing, the name, a few words (the same drawings of the page) */
+  dl.key { display: grid; grid-template-columns: 230px 1fr; row-gap: 16px; margin: 0; }
+  dl.key dt { display: flex; align-items: center; height: 36px; }
+  dl.key dd { margin: 0; color: var(--grey); }
+  .mark { flex: none; width: 70px; display: flex; align-items: center; font-size: 26px; }
+  .glyph { display: block; }
+  .g-brush { width: 1.2em; height: 1.2em; border: 0.24em solid #a3a3a3; border-right-color: #6e6e6e; border-bottom-color: #1c1c1c; border-left-color: transparent;
+             border-radius: 50%; transform: rotate(25deg); }
+  .g-tone { width: 1.9em; height: 0.42em; border-radius: 1em; background: linear-gradient(90deg, #b0b0b0, #111111); }
+  .g-drips { width: 1.5em; height: 1.3em; }
+  .g-inks { width: 0.55em; height: 1.3em; margin-left: 0.45em; }
+  .g-marks { width: 3px; height: 0.95em; margin-left: 0.7em; background: var(--red); }
+  .g-sun { width: 1.05em; height: 1.05em; margin-left: 0.18em; border-radius: 50%; background: var(--red); }
+  .g-sun.small { width: 0.6em; height: 0.6em; margin-left: 0.4em; }
+  .g-chord { display: flex; }
+  .g-chord i { width: 0.36em; height: 0.36em; margin-right: 0.12em; border-radius: 50%; }
+  .g-koto { width: 0.8em; height: 1.15em; margin-left: 0.3em; }
+  .fuel { white-space: nowrap; margin-left: 14px; }
+  .fuel i { display: inline-block; width: 0.55em; height: 0.55em; margin-right: 8px; border-radius: 50%; }
+
+  /* the slide with the piece: the page fills the sheet */
+  .piece { padding: 0; }
+  .piece iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; border: 0; background: #ffffff; }
+
+  /* the video: a picture that opens it */
+  .video { display: block; width: 400px; border: 0; }
+  .video img { display: block; width: 400px; height: 225px; object-fit: cover; background: var(--line); }
+  .video span { display: block; margin-top: 10px; }
+
+  /* two scrolls one next to the other, each with its four inks */
+  .pair { display: flex; }
+  .pair figure { display: flex; align-items: flex-start; margin: 0 70px 0 0; }
+  .pair img { display: block; height: 520px; width: auto; }
+  .pair figcaption { margin: 60px 0 0 26px; font-size: 22px; line-height: 1.3; width: 230px; }
+  .pair figcaption b { display: block; margin-bottom: 14px; font-size: 26px; }
+  .pair figcaption span { display: block; margin-bottom: 8px; color: var(--grey); }
+  .pair figcaption i { display: inline-block; width: 0.55em; height: 0.55em; margin-right: 10px; border-radius: 50%; }
+
+  /* one number that fills the slide */
+  .huge { font-size: 230px; font-weight: bold; line-height: 0.9; letter-spacing: -0.04em; margin: 30px 0 34px -8px; }
+  .huge + p { font-size: 32px; line-height: 1.3; max-width: 24em; }
+
+  ul.plain { list-style: none; margin: 0; padding: 0; }
+  ul.plain li { margin-bottom: 18px; padding-left: 30px; position: relative; max-width: 32em; }
+  ul.plain li::before { content: ""; position: absolute; left: 0; top: 0.62em; width: 14px; height: 2px; background: var(--red); }
+  ul.plain li span { display: block; color: var(--grey); font-size: 22px; }
+
+  .ask { font-size: 29px; line-height: 1.25; font-weight: bold; letter-spacing: -0.01em; margin-bottom: 22px; min-height: 3.75em; }
+
+  /* the number of the slide, the two small buttons and the notes of the speaker (key N) */
+  #count { position: absolute; left: 96px; bottom: 26px; font-size: 14px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+  .full #count { display: none; }       /* on the slide of the piece the number would cover the page */
+  #move { position: absolute; right: 40px; bottom: 18px; }
+  #move button { width: 34px; height: 34px; border: 0; background: none; color: var(--quiet); font: 22px/1 Arial, sans-serif; cursor: pointer; }
+  #move button:hover { color: var(--ink); }
+  #move button:focus-visible { outline: 2px solid var(--red); }
+  #notes { display: none; position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 24px; background: rgba(20, 20, 20, 0.92); color: #f2f0ea; font-size: 16px; line-height: 1.45; }
+  .noted #notes { display: block; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <section class="slide cover" data-note="15 seconds. My piece is called Sumi. It shows the CO2 emitted by the world from 1750 to 2025 as one stroke of ink, and you can also listen to it.">
+    <h1>Sumi</h1>
+    <p class="grey">The CO₂ of the world, 1750–2025, in one stroke of ink</p>
+    <p class="small foot">Maroan Mejric<br>Advanced Data Science, The carbon footprint of nations</p>
+    <img class="scroll" src="sumi-scroll.png" alt="The scroll: a circle of ink with drips, hanging from a cord">
+  </section>
+
+  <section class="slide" data-note="40 seconds. The data are from Our World in Data. I use the row of the world, one value per year, 276 years. This is how you usually see them: a line that explodes at the end. Everything in my piece comes from this line and from its parts: coal, oil, gas, cement.">
+    <h2>The data</h2>
+    <svg class="chart" viewBox="0 0 1000 330" aria-label="CO2 emitted by the world in each year">
+      <line class="axis" x1="0" y1="300" x2="1000" y2="300"/>
+      <path class="curve" d="M1.8,299.9 L5.4,299.9 L9.1,299.9 L12.7,299.9 L16.3,299.9 L19.9,299.9 L23.6,299.9 L27.2,299.9 L30.8,299.9 L34.4,299.9 L38,299.9 L41.7,299.9 L45.3,299.9 L48.9,299.9 L52.5,299.9 L56.2,299.9 L59.8,299.9 L63.4,299.9 L67,299.9 L70.7,299.9 L74.3,299.9 L77.9,299.9 L81.5,299.9 L85.1,299.9 L88.8,299.9 L92.4,299.9 L96,299.9 L99.6,299.9 L103.3,299.9 L106.9,299.9 L110.5,299.9 L114.1,299.9 L117.8,299.9 L121.4,299.9 L125,299.9 L128.6,299.9 L132.2,299.9 L135.9,299.9 L139.5,299.9 L143.1,299.9 L146.7,299.9 L150.4,299.9 L154,299.8 L157.6,299.8 L161.2,299.8 L164.9,299.8 L168.5,299.8 L172.1,299.8 L175.7,299.8 L179.3,299.8 L183,299.8 L186.6,299.8 L190.2,299.7 L193.8,299.8 L197.5,299.8 L201.1,299.8 L204.7,299.8 L208.3,299.7 L212,299.8 L215.6,299.7 L219.2,299.7 L222.8,299.7 L226.4,299.7 L230.1,299.7 L233.7,299.7 L237.3,299.7 L240.9,299.7 L244.6,299.7 L248.2,299.6 L251.8,299.6 L255.4,299.6 L259.1,299.6 L262.7,299.6 L266.3,299.6 L269.9,299.6 L273.6,299.6 L277.2,299.6 L280.8,299.5 L284.4,299.5 L288,299.5 L291.7,299.4 L295.3,299.4 L298.9,299.4 L302.5,299.4 L306.2,299.4 L309.8,299.3 L313.4,299.3 L317,299.3 L320.7,299.3 L324.3,299.2 L327.9,299.2 L331.5,299.2 L335.1,299.1 L338.8,299.1 L342.4,299 L346,298.9 L349.6,298.9 L353.3,298.8 L356.9,298.8 L360.5,298.7 L364.1,298.6 L367.8,298.6 L371.4,298.6 L375,298.5 L378.6,298.2 L382.2,298.2 L385.9,298.1 L389.5,298.1 L393.1,298 L396.7,297.9 L400.4,297.7 L404,297.6 L407.6,297.5 L411.2,297.4 L414.9,297.2 L418.5,297 L422.1,296.9 L425.7,296.7 L429.3,296.6 L433,296.4 L436.6,296.3 L440.2,296.1 L443.8,295.6 L447.5,295.4 L451.1,295.6 L454.7,295.3 L458.3,295.2 L462,295.1 L465.6,295.1 L469.2,294.7 L472.8,294.1 L476.4,293.8 L480.1,293.5 L483.7,293.1 L487.3,293 L490.9,293 L494.6,292.8 L498.2,292.5 L501.8,291.7 L505.4,291.7 L509.1,290.9 L512.7,290.5 L516.3,290.4 L519.9,290.6 L523.6,290.2 L527.2,289.6 L530.8,289.3 L534.4,288.8 L538,288.2 L541.7,287.1 L545.3,286.4 L548.9,285.9 L552.5,285.6 L556.2,284.3 L559.8,284.1 L563.4,283.1 L567,282.3 L570.7,279.8 L574.3,280.6 L577.9,279.8 L581.5,278.8 L585.1,278.5 L588.8,277.4 L592.4,275.5 L596,277.8 L599.6,278.2 L603.3,276.4 L606.9,275.4 L610.5,275.7 L614.1,278.9 L617.8,275.4 L621.4,278.4 L625,277.3 L628.6,274.3 L632.2,274.2 L635.9,274 L639.5,274.4 L643.1,272.1 L646.7,272.3 L650.4,270.3 L654,272.6 L657.6,275.5 L661.2,277.9 L664.9,276.7 L668.5,274.7 L672.1,273.4 L675.7,270.8 L679.3,268.8 L683,270.7 L686.6,269 L690.2,266.1 L693.8,265.3 L697.5,265.5 L701.1,264.8 L704.7,264.2 L708.3,270.3 L712,268 L715.6,264.2 L719.2,262.2 L722.8,263.9 L726.4,259 L730.1,255.8 L733.7,255.3 L737.3,254 L740.9,253.1 L744.6,248.5 L748.2,245.2 L751.8,243.4 L755.4,241.8 L759.1,238.8 L762.7,235 L766.3,234.8 L769.9,232.4 L773.6,228.6 L777.2,224.7 L780.8,221.3 L784.4,217.5 L788,214.9 L791.7,210.1 L795.3,204.1 L798.9,198.3 L802.5,194.2 L806.2,189.3 L809.8,183.3 L813.4,183.9 L817,184.2 L820.7,177.3 L824.3,173.9 L827.9,169.3 L831.5,165.9 L835.1,166.9 L838.8,170.3 L842.4,171.3 L846,169.9 L849.6,166 L853.3,161.2 L856.9,159.1 L860.5,153.9 L864.1,148.2 L867.8,146 L871.4,142.3 L875,139.1 L878.6,143.9 L882.2,142.3 L885.9,140.7 L889.5,136.9 L893.1,131.9 L896.7,130.8 L900.4,131.4 L904,127.9 L907.6,123.4 L911.2,122.2 L914.9,118.2 L918.5,108.6 L922.1,101.9 L925.7,94.8 L929.3,88.3 L933,81.8 L936.6,78.1 L940.2,81.8 L943.8,69.3 L947.5,61 L951.1,58.2 L954.7,55.8 L958.3,54 L962,54.3 L965.6,54.3 L969.2,50.2 L972.8,44.8 L976.4,43.4 L980.1,57 L983.7,44.6 L987.3,40.6 L990.9,35.9 L994.6,32.4 L998.2,30"/>
+      <text x="1.8" y="322" text-anchor="start">1750</text>
+      <text x="183" y="322" text-anchor="middle">1800</text>
+      <text x="364.1" y="322" text-anchor="middle">1850</text>
+      <text x="545.3" y="322" text-anchor="middle">1900</text>
+      <text x="726.4" y="322" text-anchor="middle">1950</text>
+      <text x="907.6" y="322" text-anchor="middle">2000</text>
+      <text x="998.2" y="322" text-anchor="end">2025</text>
+      <text x="1000" y="22" text-anchor="end">39.0 billion tonnes of CO₂ in 2025</text>
+    </svg>
+    <p class="small foot">Our World in Data, CO₂ emitted by the world in each year (fossil fuels and industry)</p>
+  </section>
+
+  <section class="slide" data-note="35 seconds. Sumi is the black ink of Japanese painting, and it is made of soot: what is left when something burns. So the painting about carbon is painted with carbon. The enso is the circle of Zen painting: one stroke that cannot be corrected. Here a master paints one.">
+    <h2>Why ink</h2>
+    <div class="two">
+      <div>
+        <p>Sumi is Japanese ink. It is made of soot: the carbon that is left when something burns.</p>
+        <p class="grey">The ensō is a circle painted in one stroke. It cannot be corrected.</p>
+      </div>
+      <div>
+        <a class="video" href="https://www.youtube.com/watch?v=iu50_rS_Y7M" target="_blank" rel="noopener">
+          <img src="https://i.ytimg.com/vi/iu50_rS_Y7M/hqdefault.jpg" alt="A master paints an ensō">
+          <span class="small">Sumi-e painting, Enso demonstration. Beppe Mokuza, YouTube (opens the video)</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide" data-note="35 seconds. The brush goes clockwise and every year takes the same arc. The tone goes from grey to black with all the CO2 emitted until that year. The ink runs down in drips: the longer the drip, the more CO2 the world emitted in a year. Each drip is the average of about four years, no year is left out. The colours of a drip are the fuels: coal, oil, gas, cement. The red marks are the quartiles of the CO2 of today. The area of the sun is the warming.">
+    <h2>What you see</h2>
+    <dl class="key">
+      <dt><b class="mark"><i class="glyph g-brush"></i></b>Brush</dt><dd>One year, one arc</dd>
+      <dt><b class="mark"><i class="glyph g-tone"></i></b>Tone</dt><dd>CO₂ emitted so far</dd>
+      <dt><b class="mark"><svg class="glyph g-drips" viewBox="0 0 24 20" aria-hidden="true"><rect width="24" height="4" rx="1" fill="#6e6e6e"/><rect x="3" y="3" width="3" height="6" rx="1.5" fill="#111111"/><rect x="10.5" y="3" width="3" height="10" rx="1.5" fill="#111111"/><rect x="18" y="3" width="3" height="17" rx="1.5" fill="#111111"/></svg></b>Drips</dt><dd>The longer the drip, the more CO₂ in a year</dd>
+      <dt><b class="mark"><svg class="glyph g-inks" viewBox="0 0 8 20" aria-hidden="true"><clipPath id="drip-shape"><rect width="8" height="20" rx="3"/></clipPath><g clip-path="url(#drip-shape)"><rect width="8" height="8" fill="#111111"/><rect y="8" width="8" height="6.5" fill="#2F3E5C"/><rect y="14.5" width="8" height="3.5" fill="#8497AE"/><rect y="18" width="8" height="2" fill="#C8B594"/></g></svg></b>Inks</dt><dd>The fuel that was burnt:<span class="fuel"><i style="background:#111111"></i>coal</span><span class="fuel"><i style="background:#2F3E5C"></i>oil</span><span class="fuel"><i style="background:#8497AE"></i>gas</span><span class="fuel"><i style="background:#C8B594"></i>cement</span></dd>
+      <dt><b class="mark"><i class="glyph g-marks"></i></b>Red marks</dt><dd>Quartiles of today’s CO₂</dd>
+      <dt><b class="mark"><i class="glyph g-sun"></i></b>Red sun</dt><dd>Warming so far</dd>
+    </dl>
+  </section>
+
+  <section class="slide" data-note="25 seconds. Each sound follows one of the things you see. The chord has one note per fuel, as loud as its CO2. The koto plays one note per year: the home note if the world emits as much as the year before, one step up for every 3 percent more, one step down for every 3 percent less. So the melody is written by the data. The gong sounds at each red mark. The high note grows with the sun.">
+    <h2>What you hear</h2>
+    <dl class="key">
+      <dt><b class="mark"><span class="glyph g-chord"><i style="background:#111111"></i><i style="background:#2F3E5C"></i><i style="background:#8497AE"></i><i style="background:#C8B594"></i></span></b>Chord</dt><dd>One note per fuel, as loud as its CO₂</dd>
+      <dt><b class="mark"><svg class="glyph g-koto" viewBox="0 0 8 12" aria-hidden="true"><path d="M4 0.5 7.5 5H0.5zM4 11.5 0.5 7h7z" fill="#6e6e6e"/></svg></b>Koto</dt><dd>One note per year: up when CO₂ grows, down when it falls</dd>
+      <dt><b class="mark"><i class="glyph g-marks"></i></b>Gong</dt><dd>At each red mark</dd>
+      <dt><b class="mark"><i class="glyph g-sun small"></i></b>High note</dt><dd>Grows with the red sun</dd>
+    </dl>
+  </section>
+
+  <section class="slide piece" data-note="2 minutes 14 seconds: press play inside the page and let it play to the end. Say nothing while it plays. The sound stops by itself when you go to the next slide. Two buttons in the page change the inks (fuel or place) and the way of the time (forward or back): show them only if there is time.">
+    <iframe data-src="sumi.html" title="Sumi, the piece with sound" allow="autoplay"></iframe>
+  </section>
+
+  <section class="slide" data-note="20 seconds. You have just lived this. After one minute, half of the piece, the brush was in 1888 and almost nothing had happened: 1.4 percent of the CO2. All the rest is in the second minute.">
+    <p class="grey">After one minute, half of the piece</p>
+    <p class="huge">1.4%</p>
+    <p>of the ink was on the paper. The brush was in 1888.</p>
+  </section>
+
+  <section class="slide" data-note="35 seconds. The same line of before, cut in four parts of the same area: each one is a quarter of all the CO2. The first quarter took 224 years, the last one 12. In the piece you waited 97 seconds for the first gong, and then they came after 10, 7 and 5 seconds. Half of all the CO2 was emitted after 1996.">
+    <h2>A quarter of the CO<sub>2</sub> every time</h2>
+    <svg class="chart" viewBox="0 0 1000 330" aria-label="The CO2 of each year, cut in four parts of the same area">
+      <polygon class="band" opacity="0.07" points="0,300 0,299.9 1.8,299.9 5.4,299.9 9.1,299.9 12.7,299.9 16.3,299.9 19.9,299.9 23.6,299.9 27.2,299.9 30.8,299.9 34.4,299.9 38,299.9 41.7,299.9 45.3,299.9 48.9,299.9 52.5,299.9 56.2,299.9 59.8,299.9 63.4,299.9 67,299.9 70.7,299.9 74.3,299.9 77.9,299.9 81.5,299.9 85.1,299.9 88.8,299.9 92.4,299.9 96,299.9 99.6,299.9 103.3,299.9 106.9,299.9 110.5,299.9 114.1,299.9 117.8,299.9 121.4,299.9 125,299.9 128.6,299.9 132.2,299.9 135.9,299.9 139.5,299.9 143.1,299.9 146.7,299.9 150.4,299.9 154,299.8 157.6,299.8 161.2,299.8 164.9,299.8 168.5,299.8 172.1,299.8 175.7,299.8 179.3,299.8 183,299.8 186.6,299.8 190.2,299.7 193.8,299.8 197.5,299.8 201.1,299.8 204.7,299.8 208.3,299.7 212,299.8 215.6,299.7 219.2,299.7 222.8,299.7 226.4,299.7 230.1,299.7 233.7,299.7 237.3,299.7 240.9,299.7 244.6,299.7 248.2,299.6 251.8,299.6 255.4,299.6 259.1,299.6 262.7,299.6 266.3,299.6 269.9,299.6 273.6,299.6 277.2,299.6 280.8,299.5 284.4,299.5 288,299.5 291.7,299.4 295.3,299.4 298.9,299.4 302.5,299.4 306.2,299.4 309.8,299.3 313.4,299.3 317,299.3 320.7,299.3 324.3,299.2 327.9,299.2 331.5,299.2 335.1,299.1 338.8,299.1 342.4,299 346,298.9 349.6,298.9 353.3,298.8 356.9,298.8 360.5,298.7 364.1,298.6 367.8,298.6 371.4,298.6 375,298.5 378.6,298.2 382.2,298.2 385.9,298.1 389.5,298.1 393.1,298 396.7,297.9 400.4,297.7 404,297.6 407.6,297.5 411.2,297.4 414.9,297.2 418.5,297 422.1,296.9 425.7,296.7 429.3,296.6 433,296.4 436.6,296.3 440.2,296.1 443.8,295.6 447.5,295.4 451.1,295.6 454.7,295.3 458.3,295.2 462,295.1 465.6,295.1 469.2,294.7 472.8,294.1 476.4,293.8 480.1,293.5 483.7,293.1 487.3,293 490.9,293 494.6,292.8 498.2,292.5 501.8,291.7 505.4,291.7 509.1,290.9 512.7,290.5 516.3,290.4 519.9,290.6 523.6,290.2 527.2,289.6 530.8,289.3 534.4,288.8 538,288.2 541.7,287.1 545.3,286.4 548.9,285.9 552.5,285.6 556.2,284.3 559.8,284.1 563.4,283.1 567,282.3 570.7,279.8 574.3,280.6 577.9,279.8 581.5,278.8 585.1,278.5 588.8,277.4 592.4,275.5 596,277.8 599.6,278.2 603.3,276.4 606.9,275.4 610.5,275.7 614.1,278.9 617.8,275.4 621.4,278.4 625,277.3 628.6,274.3 632.2,274.2 635.9,274 639.5,274.4 643.1,272.1 646.7,272.3 650.4,270.3 654,272.6 657.6,275.5 661.2,277.9 664.9,276.7 668.5,274.7 672.1,273.4 675.7,270.8 679.3,268.8 683,270.7 686.6,269 690.2,266.1 693.8,265.3 697.5,265.5 701.1,264.8 704.7,264.2 708.3,270.3 712,268 715.6,264.2 719.2,262.2 722.8,263.9 726.4,259 730.1,255.8 733.7,255.3 737.3,254 740.9,253.1 744.6,248.5 748.2,245.2 751.8,243.4 755.4,241.8 759.1,238.8 762.7,235 766.3,234.8 769.9,232.4 773.6,228.6 777.2,224.7 780.8,221.3 784.4,217.5 788,214.9 791.7,210.1 795.3,204.1 798.9,198.3 802.5,194.2 806.2,189.3 809.8,183.3 811.6,183.3 811.6,300"/>
+      <polygon class="band" opacity="0.2" points="811.6,300 811.6,183.9 813.4,183.9 817,184.2 820.7,177.3 824.3,173.9 827.9,169.3 831.5,165.9 835.1,166.9 838.8,170.3 842.4,171.3 846,169.9 849.6,166 853.3,161.2 856.9,159.1 860.5,153.9 864.1,148.2 867.8,146 871.4,142.3 875,139.1 878.6,143.9 882.2,142.3 885.9,140.7 889.5,136.9 893.1,131.9 894.9,131.9 894.9,300"/>
+      <polygon class="band" opacity="0.07" points="894.9,300 894.9,130.8 896.7,130.8 900.4,131.4 904,127.9 907.6,123.4 911.2,122.2 914.9,118.2 918.5,108.6 922.1,101.9 925.7,94.8 929.3,88.3 933,81.8 936.6,78.1 940.2,81.8 943.8,69.3 947.5,61 951.1,58.2 954.7,55.8 956.5,55.8 956.5,300"/>
+      <polygon class="band" opacity="0.2" points="956.5,300 956.5,54 958.3,54 962,54.3 965.6,54.3 969.2,50.2 972.8,44.8 976.4,43.4 980.1,57 983.7,44.6 987.3,40.6 990.9,35.9 994.6,32.4 998.2,30 1000,30 1000,300"/>
+      <line class="axis" x1="0" y1="300" x2="1000" y2="300"/>
+      <path class="curve" d="M1.8,299.9 L5.4,299.9 L9.1,299.9 L12.7,299.9 L16.3,299.9 L19.9,299.9 L23.6,299.9 L27.2,299.9 L30.8,299.9 L34.4,299.9 L38,299.9 L41.7,299.9 L45.3,299.9 L48.9,299.9 L52.5,299.9 L56.2,299.9 L59.8,299.9 L63.4,299.9 L67,299.9 L70.7,299.9 L74.3,299.9 L77.9,299.9 L81.5,299.9 L85.1,299.9 L88.8,299.9 L92.4,299.9 L96,299.9 L99.6,299.9 L103.3,299.9 L106.9,299.9 L110.5,299.9 L114.1,299.9 L117.8,299.9 L121.4,299.9 L125,299.9 L128.6,299.9 L132.2,299.9 L135.9,299.9 L139.5,299.9 L143.1,299.9 L146.7,299.9 L150.4,299.9 L154,299.8 L157.6,299.8 L161.2,299.8 L164.9,299.8 L168.5,299.8 L172.1,299.8 L175.7,299.8 L179.3,299.8 L183,299.8 L186.6,299.8 L190.2,299.7 L193.8,299.8 L197.5,299.8 L201.1,299.8 L204.7,299.8 L208.3,299.7 L212,299.8 L215.6,299.7 L219.2,299.7 L222.8,299.7 L226.4,299.7 L230.1,299.7 L233.7,299.7 L237.3,299.7 L240.9,299.7 L244.6,299.7 L248.2,299.6 L251.8,299.6 L255.4,299.6 L259.1,299.6 L262.7,299.6 L266.3,299.6 L269.9,299.6 L273.6,299.6 L277.2,299.6 L280.8,299.5 L284.4,299.5 L288,299.5 L291.7,299.4 L295.3,299.4 L298.9,299.4 L302.5,299.4 L306.2,299.4 L309.8,299.3 L313.4,299.3 L317,299.3 L320.7,299.3 L324.3,299.2 L327.9,299.2 L331.5,299.2 L335.1,299.1 L338.8,299.1 L342.4,299 L346,298.9 L349.6,298.9 L353.3,298.8 L356.9,298.8 L360.5,298.7 L364.1,298.6 L367.8,298.6 L371.4,298.6 L375,298.5 L378.6,298.2 L382.2,298.2 L385.9,298.1 L389.5,298.1 L393.1,298 L396.7,297.9 L400.4,297.7 L404,297.6 L407.6,297.5 L411.2,297.4 L414.9,297.2 L418.5,297 L422.1,296.9 L425.7,296.7 L429.3,296.6 L433,296.4 L436.6,296.3 L440.2,296.1 L443.8,295.6 L447.5,295.4 L451.1,295.6 L454.7,295.3 L458.3,295.2 L462,295.1 L465.6,295.1 L469.2,294.7 L472.8,294.1 L476.4,293.8 L480.1,293.5 L483.7,293.1 L487.3,293 L490.9,293 L494.6,292.8 L498.2,292.5 L501.8,291.7 L505.4,291.7 L509.1,290.9 L512.7,290.5 L516.3,290.4 L519.9,290.6 L523.6,290.2 L527.2,289.6 L530.8,289.3 L534.4,288.8 L538,288.2 L541.7,287.1 L545.3,286.4 L548.9,285.9 L552.5,285.6 L556.2,284.3 L559.8,284.1 L563.4,283.1 L567,282.3 L570.7,279.8 L574.3,280.6 L577.9,279.8 L581.5,278.8 L585.1,278.5 L588.8,277.4 L592.4,275.5 L596,277.8 L599.6,278.2 L603.3,276.4 L606.9,275.4 L610.5,275.7 L614.1,278.9 L617.8,275.4 L621.4,278.4 L625,277.3 L628.6,274.3 L632.2,274.2 L635.9,274 L639.5,274.4 L643.1,272.1 L646.7,272.3 L650.4,270.3 L654,272.6 L657.6,275.5 L661.2,277.9 L664.9,276.7 L668.5,274.7 L672.1,273.4 L675.7,270.8 L679.3,268.8 L683,270.7 L686.6,269 L690.2,266.1 L693.8,265.3 L697.5,265.5 L701.1,264.8 L704.7,264.2 L708.3,270.3 L712,268 L715.6,264.2 L719.2,262.2 L722.8,263.9 L726.4,259 L730.1,255.8 L733.7,255.3 L737.3,254 L740.9,253.1 L744.6,248.5 L748.2,245.2 L751.8,243.4 L755.4,241.8 L759.1,238.8 L762.7,235 L766.3,234.8 L769.9,232.4 L773.6,228.6 L777.2,224.7 L780.8,221.3 L784.4,217.5 L788,214.9 L791.7,210.1 L795.3,204.1 L798.9,198.3 L802.5,194.2 L806.2,189.3 L809.8,183.3 L813.4,183.9 L817,184.2 L820.7,177.3 L824.3,173.9 L827.9,169.3 L831.5,165.9 L835.1,166.9 L838.8,170.3 L842.4,171.3 L846,169.9 L849.6,166 L853.3,161.2 L856.9,159.1 L860.5,153.9 L864.1,148.2 L867.8,146 L871.4,142.3 L875,139.1 L878.6,143.9 L882.2,142.3 L885.9,140.7 L889.5,136.9 L893.1,131.9 L896.7,130.8 L900.4,131.4 L904,127.9 L907.6,123.4 L911.2,122.2 L914.9,118.2 L918.5,108.6 L922.1,101.9 L925.7,94.8 L929.3,88.3 L933,81.8 L936.6,78.1 L940.2,81.8 L943.8,69.3 L947.5,61 L951.1,58.2 L954.7,55.8 L958.3,54 L962,54.3 L965.6,54.3 L969.2,50.2 L972.8,44.8 L976.4,43.4 L980.1,57 L983.7,44.6 L987.3,40.6 L990.9,35.9 L994.6,32.4 L998.2,30"/>
+      <text class="gap" x="405.8" y="326" text-anchor="middle">224 years</text><line class="mark" x1="811.6" y1="291" x2="811.6" y2="309"/>
+      <text class="gap" x="853.3" y="326" text-anchor="middle">23</text><line class="mark" x1="894.9" y1="291" x2="894.9" y2="309"/>
+      <text class="gap" x="925.7" y="326" text-anchor="middle">17</text><line class="mark" x1="956.5" y1="291" x2="956.5" y2="309"/>
+      <text class="gap" x="978.3" y="326" text-anchor="middle">12</text><line class="mark" x1="1000" y1="291" x2="1000" y2="309"/>
+    </svg>
+    <p class="foot grey">Half of all the CO₂ was emitted after <span class="red">1996</span>.</p>
+  </section>
+
+  <section class="slide" data-note="20 seconds. And to bring it to us: who was born in 2000 has seen 46 percent of all the CO2 emitted since 1750. Almost half of the history of emissions is as old as we are.">
+    <p class="grey">Born in 2000?</p>
+    <p class="huge">46%</p>
+    <p>of all the CO₂ since 1750 was emitted during your life.</p>
+  </section>
+
+  <section class="slide" data-note="25 seconds. The piece shows the world as one brush. But the brush was held by few hands: United States alone emitted 23 percent of all the CO2 since 1750, and five countries more than half. In 1750 all of it was British. This is where the CO2 was emitted, not per person: the analysis by country is in my R Markdown.">
+    <h2>Who held the brush</h2>
+    <svg class="day" viewBox="0 0 1000 150" aria-label="The share of all the CO2 emitted by each country">
+      <rect class="band" opacity="0.85" x="0" y="50" width="230.8" height="46"/><text class="name" x="116.4" y="134" text-anchor="middle">United States 23%</text>
+      <rect class="band" opacity="0.6" x="232.8" y="50" width="156.2" height="46"/><text class="name" x="311.9" y="32" text-anchor="middle">China 16%</text>
+      <rect class="band" opacity="0.42" x="391" y="50" width="63.5" height="46"/><text class="name" x="423.8" y="134" text-anchor="middle">Russia 7%</text>
+      <rect class="band" opacity="0.3" x="456.5" y="50" width="48.9" height="46"/><text class="name" x="482" y="32" text-anchor="middle">Germany 5%</text>
+      <rect class="band" opacity="0.2" x="507.5" y="50" width="40.7" height="46"/><text class="name" x="528.8" y="134" text-anchor="middle">UK 4%</text>
+      <rect class="band" opacity="0.07" x="550.2" y="50" width="447.8" height="46"/><text class="name" x="775.1" y="32" text-anchor="middle">all the others 45%</text>
+    </svg>
+    <p class="foot grey">All the CO₂ since 1750, by the country where it was emitted. In 1750 all of it was <span class="red">British</span>.</p>
+  </section>
+
+  <section class="slide" data-note="20 seconds. In the piece a button changes what the inks show. On the left the fuels: coal is always the largest part. On the right the same drips, as long as before, by the place where the CO2 was emitted: the old drips are all Europe, the last ones are mostly Asia. In the page you can also press the other button and go back from 2025 to 1750.">
+    <h2>The same drips, two questions</h2>
+    <div class="pair">
+      <figure><img src="sumi-scroll.png" alt="The scroll with the inks of the fuels">
+        <figcaption><b>By fuel</b><span><i style="background:#111111"></i>coal</span><span><i style="background:#2F3E5C"></i>oil</span><span><i style="background:#8497AE"></i>gas</span><span><i style="background:#C8B594"></i>cement and flaring</span></figcaption></figure>
+      <figure><img src="sumi-scroll-place.png" alt="The scroll with the inks of the places">
+        <figcaption><b>By place</b><span><i style="background:#111111"></i>Europe</span><span><i style="background:#2F3E5C"></i>North America</span><span><i style="background:#8497AE"></i>Asia</span><span><i style="background:#C8B594"></i>rest of the world</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="slide" data-note="35 seconds. This is why I chose ink. Ink does not come off the paper, and much of the CO2 stays in the air for centuries: so the tone of the stroke is the total, not the year. The stroke cannot be corrected, like what we have already emitted. The circle is not closed and the last drip is still wet: the painting is not finished. After 2025 the sound fades because there are no data yet.">
+    <h2>Ink does not come off</h2>
+    <ul class="plain">
+      <li>Carbon painted with carbon<span>Sumi is soot, what is left when something burns</span></li>
+      <li>Ink stays on the paper<span>Much of the CO₂ stays in the air for centuries: the tone is the total</span></li>
+      <li>One stroke, never corrected<span>What was emitted cannot be taken back</span></li>
+      <li>The circle is not closed, the last drip is still wet<span>After 2025 the sound fades: no data yet</span></li>
+    </ul>
+  </section>
+
+  <section class="slide" data-note="30 seconds. I wanted the feeling to come from the data and not from tricks. All the years are there. Every scale is linear and starts from zero. A drip is an average of its years, and the drips times their years give exactly the total. Black is reached today because the scale goes from zero to today: it is not a limit. What is only decoration is written in the notes of the page.">
+    <h2>Dark, but honest</h2>
+    <ul class="plain">
+      <li>All the 276 years, none left out</li>
+      <li>Linear scales that start from zero</li>
+      <li>A drip is the average of its years, about four</li>
+      <li>Black is today by construction, not a limit</li>
+      <li>Decorations are declared: the scroll, the streaks, the echo</li>
+    </ul>
+  </section>
+
+  <section class="slide" data-note="40 seconds. The two questions of the challenge. The first: not a new pattern, the numbers are the same of the line chart. But time becomes real: on the chart the quartiles are four points, in the piece I wait a minute and a half and then the gongs come one after the other. The second: yes, if the emotion is honest. The dark sound and the ink that runs down make me feel the weight, but each of them follows a number on a linear scale. If the feeling came from a decoration it would be manipulation.">
+    <h2>Two questions</h2>
+    <div class="two">
+      <div>
+        <p class="ask">Can data art reveal patterns that conventional visualization cannot?</p>
+        <p class="grey">Not new patterns: the numbers are the same. But the piece makes me wait: 97 seconds for the first gong, then 10, 7 and 5. On a chart I see the acceleration, here I live it.</p>
+      </div>
+      <div>
+        <p class="ask">Is emotional understanding a legitimate form of understanding data?</p>
+        <p class="grey">Yes, when the emotion comes from the data. Every sound and every mark follows a number, and what is only decoration is declared.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide cover" data-note="10 seconds. Thank you. The data, the image and the two sounds are made with R; the animation of the page is HTML and JavaScript.">
+    <h1>墨</h1>
+    <p class="grey">Thank you</p>
+    <p class="small foot">Data, image and sounds made with R and the tidyverse<br>Data: Our World in Data</p>
+    <img class="scroll" src="sumi-scroll.png" alt="The scroll">
+  </section>
+
+  <div id="count"></div>
+  <div id="move"><button id="previous" type="button" aria-label="Previous slide">‹</button><button id="next" type="button" aria-label="Next slide">›</button></div>
+</div>
+<div id="notes"></div>
+
+<script>
+  // The slides are moved with the arrows, the space bar or the two small buttons. N shows the notes of the speaker.
+  const stage = document.getElementById("stage");
+  const slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  let current = 0;
+
+  function fit() {
+    const k = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    stage.style.transform = "translate(" + ((window.innerWidth - 1280 * k) / 2) + "px, " + ((window.innerHeight - 720 * k) / 2) + "px) scale(" + k + ")";
+  }
+  function show(number) {
+    current = Math.min(Math.max(number, 0), slides.length - 1);
+    let piece = false;
+    slides.forEach((slide, k) => {
+      slide.className = slide.className.replace(" on", "") + (k === current ? " on" : "");
+      const page = slide.querySelector("iframe");
+      if (!page) return;
+      if (k === current) {
+        // the page of the piece is loaded only when its slide arrives
+        piece = true;
+        if (!page.src) page.src = page.getAttribute("data-src");
+      } else if (page.src) {
+        // when the slide of the piece is left, its sound stops
+        page.contentWindow.postMessage("pause", "*");
+      }
+    });
+    stage.className = piece ? "full" : "";
+    document.getElementById("count").textContent = (current + 1) + " / " + slides.length;
+    document.getElementById("notes").textContent = slides[current].getAttribute("data-note") || "";
+    if (location.hash !== "#" + (current + 1)) history.replaceState(null, "", "#" + (current + 1));
+  }
+  document.addEventListener("keydown", event => {
+    if (["ArrowRight", "PageDown", " ", "Enter"].indexOf(event.key) >= 0) { event.preventDefault(); show(current + 1); }
+    if (["ArrowLeft", "PageUp", "Backspace"].indexOf(event.key) >= 0) { event.preventDefault(); show(current - 1); }
+    if (event.key === "Home") show(0);
+    if (event.key === "End") show(slides.length - 1);
+    if (event.key === "n" || event.key === "N") document.body.classList.toggle("noted");
+  });
+  document.getElementById("next").addEventListener("click", () => show(current + 1));
+  document.getElementById("previous").addEventListener("click", () => show(current - 1));
+  window.addEventListener("resize", fit);
+  window.addEventListener("load", fit);
+  fit();
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>
