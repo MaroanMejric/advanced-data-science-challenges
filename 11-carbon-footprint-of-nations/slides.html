@@ -71,7 +71,7 @@
 
   /* the slide with the piece: the page fills the sheet */
   .piece { padding: 0; }
-  .piece iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; border: 0; background: #ffffff; }
+  .piece iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; border: 0; background: #ffffff; transform-origin: 0 0; }
 
   /* the video: a picture that opens it */
   .video { display: block; width: 400px; border: 0; }
@@ -288,6 +288,11 @@
   function fit() {
     const k = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
     stage.style.transform = "translate(" + ((window.innerWidth - 1280 * k) / 2) + "px, " + ((window.innerHeight - 720 * k) / 2) + "px) scale(" + k + ")";
+    // the piece is drawn in pixels: its page gets the real size of the screen and is not enlarged, so it stays sharp
+    const page = document.querySelector(".piece iframe");
+    page.style.width = 1280 * k + "px";
+    page.style.height = 720 * k + "px";
+    page.style.transform = "scale(" + 1 / k + ")";
   }
   // the piece becomes a page again from its base64
   function piecePage() {
