@@ -1,0 +1,169 @@
+---
+title: "Madrid train bombing network"
+author: "Maroan Mejric"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.align = 'center')
+```
+
+Jose A. Rodriguez of the University of Barcelona created a network of the individuals involved in the bombing of commuter trains in Madrid on March 11, 2004. Rodriguez used press accounts in the two major Spanish daily newspapers (El Pais and El Mundo) to reconstruct the terrorist network. The names included were of those people suspected of having participated and their relatives. Rodriguez specified 4 kinds of ties linking the individuals involved:
+
+* Trust-friendship (contact, kinship, links in the telephone center).
+* Ties to Al Qaeda and to Osama Bin Laden.
+* Co-participation in training camps or wars.
+* Co-participation in previous terrorist attacks (Sept 11, Casablanca).
+
+These four were added together providing a strength of connection index that ranges from 1 to 4.
+
+## Dataset
+
+* A [CSV](nodes.csv) with names of terrorists
+* A [CSV](ties.csv) with connections and strength of connection among terrorists
+
+## Data challenges
+
+1. Use similarity among pairs of terrorists to detect the most similar and most dissimilar individuals
+2. Use clustering and dissimilarity as distance to discover the terrorist cells and highlight the cells in the terrorist network using different colors
+
+## Read the network
+
+```{r}
+library(tidyverse)
+library(igraph)
+library(tidygraph)
+library(ggraph)
+
+terrorists = read_csv("nodes.csv")
+ties = read_csv("ties.csv")
+
+# two names lost their accents in the file
+terrorists = terrorists |>
+  mutate(name = str_replace_all(name, c("Al\\? " = "Alí ", "Jos\\? " = "José ", "Su\\?rez" = "Suárez")))
+
+ties |> count(weight)
+
+g = graph_from_data_frame(ties, directed = FALSE, vertices = terrorists)
+
+# people without any tie
+V(g)$name[degree(g) == 0]
+```
+
+There are `r nrow(terrorists)` people and `r nrow(ties)` ties. Most ties have strength 1: only `r sum(ties$weight > 1)` join two people in more than one way. `r sum(degree(g) == 0)` people have no tie at all. Similarity is computed from the ties, so for them it is not defined (their row of the adjacency matrix is all zeros), and I remove them.
+
+```{r, fig.width=9, fig.height=8}
+g = delete_vertices(g, degree(g) == 0)
+
+# the most connected people
+sort(strength(g), decreasing = TRUE) |> head(5)
+
+set.seed(1)
+layout = create_layout(as_tbl_graph(g), layout = "stress")
+
+ggraph(layout) +
+  geom_edge_link(aes(width = weight), colour = "grey70", alpha = 0.7) +
+  geom_node_point(size = 2.5, colour = "grey30") +
+  geom_node_text(aes(label = name), repel = TRUE, size = 2.5) +
+  scale_edge_width(range = c(0.3, 2.5), name = "Strength") +
+  theme_graph(base_family = "sans")
+```
+
+## 1. The most similar and the most dissimilar terrorists
+
+Two terrorists are similar if they are tied to the same people. As seen in class, I measure it with the Pearson correlation between the columns of the weighted adjacency matrix. The correlation also looks at the strength of the ties, and it is negative when one of the two has ties where the other has none.
+
+```{r}
+A = as_adjacency_matrix(g, attr = "weight", sparse = FALSE)
+S = cor(A)
+
+# one row for each pair of people
+pairs =
+  as_tibble(which(upper.tri(S), arr.ind = TRUE)) |>
+  transmute(person_1 = rownames(S)[row],
+            person_2 = colnames(S)[col],
+            similarity = S[cbind(row, col)],
+            tied = A[cbind(row, col)] > 0,
+            # people tied to both
+            common_ties = rowSums(A[row, ] > 0 & A[col, ] > 0))
+
+pairs |> arrange(desc(similarity)) |> head(10)
+pairs |> arrange(similarity) |> head(10)
+
+mean(pairs$similarity < 0)
+```
+
+The most similar pair is Abddenabi Koujma and Anuar Asri Rifaat, with similarity 1: each of them has only one tie, to the same person (Abderrahim Zbakh), so their columns are identical. Their similarity is perfect, but it rests on one tie only.
+
+The next pairs are more interesting. Mohamed Atta, Ramzi Binalshibh, Abu Musad Alsakaoui, Shakur, Said Bahaji and Mohamed Belfatmi have about ten ties each, and almost all of them in common: they are tied to each other and to the same leaders, like Jamal Zougam and Imad Eddin Barakat. Atta and Binalshibh are two names of the September 11 attacks. Vinay Kholy and Suresh Kumar are another pair of twins in the network. Then there is a group of four, Emilio Llamo, Ivan Granados, Raul Gonzales Perez and El Gitanillo, who all have the same six ties around José Emilio Suárez.
+
+The most dissimilar pairs all join one of the two most connected men, Mohamed Chaoui and Jamal Zougam, to José Emilio Suárez or to his group. Their correlation is negative: where the hubs have a tie, Suárez's group has none, and the other way round. This is the most common case: `r round(mean(pairs$similarity < 0) * 100)`% of the pairs have a negative similarity, because in a sparse network most people have different, small circles of contacts.
+
+## 2. The terrorist cells
+
+I use $1 - S$ as distance and I cluster the terrorists with average-linkage hierarchical clustering: at each step the two closest groups are merged, and the distance between groups is the average distance between their members.
+
+```{r, fig.width=10, fig.height=6}
+D = 1 - S
+tree = hclust(as.dist(D), method = "average")
+
+plot(tree, cex = 0.55, main = "", xlab = "", sub = "", ylab = "Distance (1 - similarity)")
+```
+
+To decide where to cut the tree I need a number of cells. A cell should have many ties inside and few ties with the rest of the network, which is what modularity measures. So I cut the tree into 2, 3, ..., 15 cells and compute the modularity of each cut on the weighted network:
+
+```{r}
+cuts =
+  tibble(cells = 2:15) |>
+  mutate(modularity = map_dbl(cells, \(k) modularity(g, cutree(tree, k), weights = E(g)$weight)))
+
+ggplot(cuts, aes(cells, modularity)) +
+  geom_line(colour = "grey60") +
+  geom_point() +
+  scale_x_continuous(breaks = 2:15) +
+  labs(x = "Number of cells", y = "Modularity") +
+  theme_minimal()
+
+best = cuts$cells[which.max(cuts$modularity)]
+best
+```
+
+Modularity jumps from 3 to 4 cells and then slowly goes down, with its maximum at `r best` cells (`r sprintf("%.2f", max(cuts$modularity))`). As a check, the Louvain method, which looks directly for the partition with the highest modularity, reaches `r set.seed(1); sprintf("%.2f", modularity(cluster_louvain(g)))`: the cells found only from similarity are close to it. I cut the tree into `r best` cells:
+
+```{r}
+cell_of = cutree(tree, best)
+
+# size of each cell and number of ties among its members
+cells =
+  tibble(cell = 1:best) |>
+  mutate(people = map_int(cell, \(k) sum(cell_of == k)),
+         ties_inside = map_int(cell, \(k) ecount(induced_subgraph(g, which(cell_of == k)))))
+cells
+
+# the members of each cell, from the most connected
+split(names(cell_of), cell_of) |> map(\(x) x[order(-degree(g)[x])])
+
+# share of the ties that stay inside a cell
+ends = ends(g, E(g))
+mean(cell_of[ends[, 1]] == cell_of[ends[, 2]])
+```
+
+```{r, fig.width=9, fig.height=8}
+layout$cell = factor(cell_of[layout$name])
+
+ggraph(layout) +
+  geom_edge_link(aes(width = weight), colour = "grey75", alpha = 0.7) +
+  geom_node_point(aes(colour = cell), size = 3) +
+  geom_node_text(aes(label = name), repel = TRUE, size = 2.5) +
+  scale_edge_width(range = c(0.3, 2.5), guide = "none") +
+  scale_colour_manual(values = c("#d95f02", "#1b9e77", "#7570b3", "#e7298a", "#66a61e"), name = "Cell") +
+  theme_graph(base_family = "sans")
+```
+
+`r round(mean(cell_of[ends[, 1]] == cell_of[ends[, 2]]) * 100)`% of the ties stay inside a cell. The cells are:
+
+1. The biggest cell is around the most connected men, Jamal Zougam, Mohamed Chaoui and Imad Eddin Barakat. It also holds the people linked to September 11, like Mohamed Atta, Ramzi Binalshibh and Said Bahaji, who are tied to the same leaders.
+2. The second cell is around Said Berrak, Jamal Ahmidan, S B Abdelmajid Fakhet and the Ahmidan and Oulad Akcha families, with Vinay Kholy and Suresh Kumar.
+3. The third cell is José Emilio Suárez's group, the only one made mostly of Spanish names. It is also the most separate from the rest: it is the group of the most dissimilar pairs of the first question.
+4. The fourth cell is a small group of five, around Taysir Alouny and Mamoun Darkazanli, tied to each other more than to the rest.
+5. The last cell is different: there is only `r cells$ties_inside[best]` tie among its four members. They are together not because they are tied to each other, but because they are tied to the same two people, Mohamed El Egipcio and Mohamed Chedadi. Similarity finds people with the same role, not only people who know each other.
