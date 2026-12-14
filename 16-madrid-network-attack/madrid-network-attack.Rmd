@@ -1,0 +1,230 @@
+---
+title: "Madrid train bombing network"
+author: "Maroan Mejric"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.align = 'center')
+```
+
+Jose A. Rodriguez of the University of Barcelona created a network of the individuals involved in the bombing of commuter trains in Madrid on March 11, 2004. Rodriguez used press accounts in the two major Spanish daily newspapers (El Pais and El Mundo) to reconstruct the terrorist network. The names included were of those people suspected of having participated and their relatives. Rodriguez specified 4 kinds of ties linking the individuals involved:
+
+* Trust-friendship (contact, kinship, links in the telephone center).
+* Ties to Al Qaeda and to Osama Bin Laden.
+* Co-participation in training camps or wars.
+* Co-participation in previous terrorist attacks (Sept 11, Casablanca).
+
+These four were added together providing a strength of connection index that ranges from 1 to 4.
+
+## Dataset
+
+* A [CSV](names.csv) with names of terrorists
+* A [CSV](edges.csv) with connections and strength of connection among terrorists
+
+## Data challenges
+
+1. Use k-connected components to find the cohesive groups of terrorists. Highlight the cohesive groups in the graph
+2. Apply different node removal strategies to stress the resilience of the network
+
+## Read the network
+
+The names file has only the names: the id of a terrorist, used in the edges file, is its row number.
+
+```{r}
+library(tidyverse)
+library(igraph)
+library(tidygraph)
+library(ggraph)
+
+terrorists = read_csv("names.csv")
+edges = read_csv("edges.csv")
+
+# two names lost their accents in the file
+terrorists = terrorists |>
+  mutate(name = str_replace_all(name, c("Al\\? " = "Alí ", "Jos\\? " = "José ", "Su\\?rez" = "Suárez")))
+
+# use the names instead of the row numbers
+edges = edges |> mutate(from = terrorists$name[from], to = terrorists$name[to])
+
+g = graph_from_data_frame(edges, directed = FALSE, vertices = terrorists)
+g
+
+components(g)$csize
+vertex_connectivity(g)
+```
+
+There are `r vcount(g)` terrorists and `r ecount(g)` ties. One component holds `r max(components(g)$csize)` of them, and the other `r sum(components(g)$csize == 1)` have no tie at all. Since the graph is not connected, its connectivity is 0.
+
+## 1. Cohesive groups
+
+A $k$-connected component (or $k$-component) is a group of nodes that stays connected if I remove any $k - 1$ of them, and is as large as possible with this property. The larger $k$ is, the more cohesive the group. A group that is $k$-connected may contain smaller groups that are more connected, so the components form a hierarchy. `cohesive_blocks` computes it:
+
+```{r}
+blocks = cohesive_blocks(g)
+blocks
+```
+
+Each line is a block: `c` is its cohesion $k$ and `n` its number of members, and each block sits inside its parent. I put the same information in a table, with the members of the small blocks:
+
+```{r}
+members = blocks(blocks)
+
+block_table =
+  tibble(block = seq_along(members),
+         cohesion = cohesion(blocks),
+         size = lengths(members),
+         parent = parent(blocks),
+         # a block where everybody is tied to everybody
+         clique = map_lgl(members, \(m) ecount(induced_subgraph(g, m)) == choose(length(m), 2)))
+
+block_table
+
+# the members of the blocks with cohesion 4 or more
+cohesive = block_table$block[block_table$cohesion >= 4]
+map(cohesive, \(b) V(g)$name[members[[b]]]) |>
+  set_names(paste("block", cohesive, "- cohesion", block_table$cohesion[cohesive]))
+```
+
+Going down the hierarchy, the network gets more and more cohesive:
+
+* All the `r max(components(g)$csize)` connected terrorists form a block with cohesion only 1. There are `r length(articulation_points(g))` terrorists whose removal alone breaks the network in two.
+* At the top there are two blocks of 11 people with cohesion 10. They are cliques: everybody is tied to everybody. The first one is the group of Jamal Ahmidan, S B Abdelmajid Fakhet, Said Berrak and Naima Oulad Akcha. The second one is the group of Imad Eddin Barakat and Amer Azizi, with the September 11 names Mohamed Atta and Ramzi Binalshibh.
+* Jamal Zougam and Mohamed Chaoui are in both cliques: they are the link between the two groups.
+* José Emilio Suárez's group of 7 has cohesion 5, but it is a separate branch of the hierarchy: only two of its members, Suárez and Semaan Gaby Eid, have ties outside the group.
+* There are also smaller cliques, like the Oulad Akcha family and the group of Taysir Alouny.
+
+To highlight the cohesive groups in the graph, I give each terrorist the highest cohesion of the blocks he belongs to, and I colour the nodes with it. I leave out the `r sum(components(g)$csize == 1)` isolated terrorists:
+
+```{r, fig.width=9, fig.height=8}
+# highest cohesion of the blocks of each terrorist
+highest = map_dbl(seq_len(vcount(g)), \(v) max(block_table$cohesion[map_lgl(members, \(m) v %in% m)]))
+
+connected =
+  as_tbl_graph(g) |>
+  activate(nodes) |>
+  mutate(cohesion = highest) |>
+  filter(cohesion > 0)
+
+set.seed(1)
+layout = create_layout(connected, layout = "stress")
+
+ggraph(layout) +
+  geom_edge_link(aes(width = weight), colour = "grey75", alpha = 0.7) +
+  geom_node_point(aes(colour = factor(cohesion)), size = 3.5) +
+  geom_node_text(aes(label = name), repel = TRUE, size = 2.5) +
+  scale_edge_width(range = c(0.3, 2.5), guide = "none") +
+  scale_colour_brewer(palette = "YlOrRd", name = "Cohesion") +
+  theme_graph(base_family = "sans")
+```
+
+The dark red nodes in the middle are the two cliques with cohesion 10, around Zougam and Chaoui. The cohesion goes down moving outwards, and the palest terrorists, with cohesion 1, hang on the network with a single tie.
+
+## 2. Resilience of the network
+
+To stress the network, I remove the terrorists one at a time and after each removal I measure the size of the giant component. This is the largest group of terrorists that can still reach each other. I use the function seen in class, which removes the nodes in decreasing order of a score:
+
+```{r}
+# percolation removes nodes from a graph and computes
+# the size of the giant connected component
+# INPUT
+# g: graph to percolate
+# size: number of nodes to remove
+# d: removal vector
+# OUTPUT
+# giant: a vector with sizes of giant components when nodes are removed
+percolate = function(g, size, d) {
+
+  giant = vector()
+
+  # initial size of giant component
+  c = components(g)
+  giant[1] = max(c$csize)
+
+  # find vital nodes
+  names(d) = 1:length(d)
+  d = sort(d, decreasing = TRUE)
+  vital = as.integer(names(d[1:size]))
+
+  # compute size of giant component after incremental removal
+  for (i in 1:size) {
+    c = components(delete_vertices(g, vital[1:i]))
+    giant[i+1] = max(c$csize)
+  }
+
+  return(giant)
+}
+```
+
+I compare these strategies:
+
+* **random**: failures, the terrorists are removed in random order. One random order can be lucky or unlucky, so I repeat it 1,000 times and take the average.
+* **degree**, **PageRank** and **betweenness**: attacks, the most central terrorists are removed first. PageRank uses the strength of the ties. For betweenness I ignore the weights (`weights = NA`): igraph would read the strength of a tie as its length, so strong ties would count as long paths, the opposite of what they mean.
+* **betweenness, recomputed**: the same, but betweenness is computed again after each removal. When a bridge is removed, the paths move to other nodes, and they become the new bridges.
+
+The function of class computes the scores only once, so for the last strategy I write a second function:
+
+```{r}
+# like percolate, but the betweenness is computed again after each removal
+percolate_again = function(g, size) {
+  giant = max(components(g)$csize)
+  for (i in 1:size) {
+    g = delete_vertices(g, which.max(betweenness(g, weights = NA)))
+    giant[i+1] = max(components(g)$csize)
+  }
+  return(giant)
+}
+```
+
+I remove half of the terrorists:
+
+```{r}
+size = vcount(g) / 2
+
+set.seed(1)
+random_runs = replicate(1000, percolate(g, size, d = runif(vcount(g))))
+
+resilience =
+  tibble(removed = 0:size,
+         random = rowMeans(random_runs),
+         random_low = apply(random_runs, 1, quantile, 0.05),
+         random_high = apply(random_runs, 1, quantile, 0.95),
+         degree = percolate(g, size, d = degree(g)),
+         pagerank = percolate(g, size, d = page_rank(g)$vector),
+         betweenness = percolate(g, size, d = betweenness(g, weights = NA)),
+         betweenness_recomputed = percolate_again(g, size))
+```
+
+```{r, fig.width=9, fig.height=6}
+resilience |>
+  pivot_longer(c(random, degree, pagerank, betweenness, betweenness_recomputed),
+               names_to = "strategy", values_to = "giant") |>
+  ggplot(aes(removed, giant, colour = strategy)) +
+  geom_ribbon(data = resilience, aes(x = removed, ymin = random_low, ymax = random_high),
+              inherit.aes = FALSE, fill = "grey85") +
+  geom_line(linewidth = 0.9) +
+  geom_hline(yintercept = max(components(g)$csize) / 2, linetype = 2, colour = "grey50") +
+  scale_colour_manual(values = c(random = "grey40", degree = "#1b9e77", pagerank = "#7570b3",
+                                 betweenness = "#e7298a", betweenness_recomputed = "#d95f02")) +
+  labs(x = "Terrorists removed", y = "Size of the giant component", colour = "Strategy") +
+  theme_minimal()
+```
+
+The grey band holds 90% of the random orders, and the dashed line is half of the initial giant component. For each strategy I count how many removals are needed to go below that line:
+
+```{r}
+halve = function(giant) which(giant <= max(components(g)$csize) / 2)[1] - 1
+
+resilience |>
+  select(random, degree, pagerank, betweenness, betweenness_recomputed) |>
+  summarise(across(everything(), halve)) |>
+  pivot_longer(everything(), names_to = "strategy", values_to = "removals_to_halve")
+```
+
+The network resists failures but is fragile under attack. With random removals the giant component shrinks slowly, about one terrorist at a time. It takes on average `r halve(resilience$random)` removals to halve it. Attacks halve it with `r halve(resilience$betweenness_recomputed)` to `r halve(resilience$betweenness)` removals.
+
+Degree and PageRank remove almost the same terrorists, the hubs Zougam, Barakat, Chaoui and Azizi. At the `r which(diff(resilience$degree) == min(diff(resilience$degree)))[1]`th removal by degree the giant component suddenly loses `r -min(diff(resilience$degree))` terrorists: Galeb Kalaje and a group of `r -min(diff(resilience$degree)) - 1` that, after the other hubs were gone, was tied to the rest only through him. It is the group of Atta, Binalshibh and Bahaji, together with Taysir Alouny's group.
+
+Betweenness is slower at first, because it starts from bridges like Semaan Gaby Eid, whose removal cuts off only one person. Later it is the strategy that breaks the network most completely: after `r which(resilience$betweenness <= 6)[1] - 1` removals no group has more than `r resilience$betweenness[which(resilience$betweenness <= 6)[1]]` terrorists. Recomputing betweenness after each removal is the best attack: it halves the network with `r halve(resilience$betweenness_recomputed)` removals and leaves `r resilience$betweenness_recomputed[13]` terrorists in the giant component after 12.
+
+This matches the first question. The two cliques with cohesion 10 cannot be broken by removing a few people, but the network as a whole has cohesion 1. To destroy it, it is not necessary to break the cliques: it is enough to remove the few people that tie them together.
